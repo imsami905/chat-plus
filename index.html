@@ -1,0 +1,218 @@
+
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>چت پلاس</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;background:#101522;color:white;
+ font-family:Tahoma,Arial,sans-serif;
+}
+header{
+ background:#19243a;padding:20px;
+ text-align:center;font-size:25px;
+ font-weight:bold;color:#55d6be;
+}
+.container{max-width:500px;margin:auto;padding:16px}
+.card{
+ background:#1b263b;padding:20px;
+ border-radius:16px;margin-top:18px;
+}
+h2{text-align:center}
+input{
+ width:100%;padding:14px;margin:8px 0;
+ border:1px solid #39465f;border-radius:10px;
+ background:#101a2d;color:white;font-size:15px;
+}
+button{
+ width:100%;padding:13px;margin:6px 0;
+ border:0;border-radius:10px;
+ background:#19b99c;color:white;
+ font-size:16px;font-weight:bold;
+}
+button.secondary{background:#34445f}
+#chat{display:none}
+#messages{
+ height:350px;overflow-y:auto;
+ background:#101a2d;padding:12px;
+ border-radius:12px;margin:12px 0;
+}
+.message{
+ background:#253550;padding:10px;
+ border-radius:10px;margin:8px 0;
+ overflow-wrap:anywhere;
+}
+small{color:#8ce5d2}
+#status{text-align:center;color:#ffca70}
+</style>
+</head>
+<body>
+
+<header>💬 چت پلاس</header>
+
+<div class="container">
+
+<div id="auth" class="card">
+<h2>خوش اومدی به چت پلاس</h2>
+<p id="status">برای ورود یا ثبت‌نام اطلاعاتت رو وارد کن.</p>
+
+<input id="username" placeholder="نام کاربری">
+<input id="email" type="email" placeholder="ایمیل">
+<input id="password" type="password" placeholder="رمز عبور">
+
+<button onclick="register()">ثبت‌نام</button>
+<button class="secondary" onclick="login()">ورود به حساب</button>
+</div>
+
+<div id="chat" class="card">
+<h2>اتاق گفت‌وگوی عمومی</h2>
+<p id="welcome"></p>
+
+<div id="messages"></div>
+
+<input id="message" placeholder="پیامت رو بنویس...">
+<button onclick="sendMessage()">ارسال پیام</button>
+<button class="secondary" onclick="logout()">خروج از حساب</button>
+</div>
+
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
+
+<script>
+// تنظیمات Firebase را از کنسول خودت وارد کن
+const firebaseConfig = {
+ apiKey: "YOUR_API_KEY",
+ authDomain: "YOUR_AUTH_DOMAIN",
+ projectId: "YOUR_PROJECT_ID",
+ storageBucket: "YOUR_STORAGE_BUCKET",
+ messagingSenderId: "YOUR_SENDER_ID",
+ appId: "YOUR_APP_ID"
+};
+
+firebase.initializeApp(firebaseConfig);
+
+const auth = firebase.auth();
+const db = firebase.firestore();
+
+function showStatus(text){
+ document.getElementById("status").innerText=text;
+}
+
+async function register(){
+ const username=document.getElementById("username").value.trim();
+ const email=document.getElementById("email").value.trim();
+ const password=document.getElementById("password").value;
+
+ if(!username || !email || password.length<6){
+  showStatus("نام کاربری، ایمیل و رمز حداقل ۶ حرفی وارد کن.");
+  return;
+ }
+
+ try{
+  const result=await auth.createUserWithEmailAndPassword(email,password);
+  await result.user.updateProfile({displayName:username});
+  await db.collection("users").doc(result.user.uid).set({
+   username:username,
+   email:email,
+   coins:0,
+   createdAt:firebase.firestore.FieldValue.serverTimestamp()
+  });
+ }catch(e){
+  showStatus("خطا: "+e.message);
+ }
+}
+
+async function login(){
+ const email=document.getElementById("email").value.trim();
+ const password=document.getElementById("password").value;
+
+ try{
+  await auth.signInWithEmailAndPassword(email,password);
+ }catch(e){
+  showStatus("خطا: "+e.message);
+ }
+}
+
+async function logout(){
+ await auth.signOut();
+}
+
+auth.onAuthStateChanged(user=>{
+ document.getElementById("auth").style.display=user?"none":"block";
+ document.getElementById("chat").style.display=user?"block":"none";
+
+ if(user){
+  document.getElementById("welcome").innerText=
+   "سلام "+(user.displayName || "کاربر")+" 👋";
+  loadMessages();
+ }
+});
+
+let unsubscribe=null;
+
+function loadMessages(){
+ if(unsubscribe) unsubscribe();
+
+ unsubscribe=db.collection("messages")
+ .orderBy("createdAt","asc")
+ .limit(100)
+ .onSnapshot(snapshot=>{
+  const box=document.getElementById("messages");
+  box.innerHTML="";
+
+  snapshot.forEach(doc=>{
+   const m=doc.data();
+   const div=document.createElement("div");
+   div.className="message";
+
+   const name=document.createElement("b");
+   name.textContent=m.username+": ";
+
+   const content=document.createElement("span");
+   content.textContent=m.text;
+
+   div.appendChild(name);
+   div.appendChild(content);
+   box.appendChild(div);
+  });
+
+  box.scrollTop=box.scrollHeight;
+ },error=>{
+  console.error(error);
+ });
+}
+
+async function sendMessage(){
+ const input=document.getElementById("message");
+ const text=input.value.trim();
+ const user=auth.currentUser;
+
+ if(!text || !user)return;
+
+ input.value="";
+
+ try{
+  await db.collection("messages").add({
+   text:text,
+   username:user.displayName || "کاربر",
+   uid:user.uid,
+   createdAt:firebase.firestore.FieldValue.serverTimestamp()
+  });
+ }catch(e){
+  alert("پیام ارسال نشد: "+e.message);
+ }
+}
+
+document.getElementById("message").addEventListener("keydown",e=>{
+ if(e.key==="Enter")sendMessage();
+});
+</script>
+
+</body>
+</html>
